@@ -1,0 +1,391 @@
+#include "StdAfxBase.h"
+#include "N3PMesh.h"
+#include "N3PMeshInstance.h"
+
+#ifdef _DEBUG
+#undef THIS_FILE
+static char THIS_FILE[]=__FILE__;
+#endif
+
+CN3PMesh::CN3PMesh()
+{
+    m_dwType |= OBJ_MESH_PROGRESSIVE;
+    
+    m_pVertices = NULL;
+    m_pVertices2 = NULL;
+    m_pIndices = NULL;
+    m_pCollapses = NULL;
+    m_pAllIndexChanges = NULL;
+    m_pLODCtrlValues = NULL;
+    
+    m_iNumCollapses = 0;
+    m_iTotalIndexChanges = 0;
+    m_iMaxNumVertices = 0; m_iMaxNumIndices = 0;
+    m_iMinNumVertices = 0; m_iMinNumIndices = 0;
+    m_iLODCtrlValueCount = 0;
+    
+    m_vMin.Set(0,0,0);
+    m_vMax.Set(0,0,0);
+    m_fRadius = 0.0f;
+}
+
+CN3PMesh::~CN3PMesh()
+{
+    delete [] m_pVertices; m_pVertices = NULL;
+    delete [] m_pVertices2; m_pVertices2 = NULL;
+    delete [] m_pIndices; m_pIndices = NULL;
+    delete [] m_pCollapses; m_pCollapses = NULL;
+    delete [] m_pAllIndexChanges; m_pAllIndexChanges = NULL;
+    delete [] m_pLODCtrlValues; m_pLODCtrlValues = NULL;
+}
+
+void CN3PMesh::Release()
+{
+    if (m_pVertices) { delete[] m_pVertices; m_pVertices = NULL;}
+    if (m_pVertices2) { delete[] m_pVertices2; m_pVertices2 = NULL;}
+    if (m_pIndices) { delete[] m_pIndices; m_pIndices = NULL;}
+    if (m_pCollapses) { delete[] m_pCollapses; m_pCollapses = NULL;}
+    if (m_pAllIndexChanges) { delete[] m_pAllIndexChanges; m_pAllIndexChanges = NULL;}
+    if (m_pLODCtrlValues) { delete [] m_pLODCtrlValues; m_pLODCtrlValues = NULL;}
+    
+    m_iNumCollapses = 0;
+    m_iTotalIndexChanges = 0;
+    m_iMaxNumVertices = 0; m_iMaxNumIndices = 0;
+    m_iMinNumVertices = 0; m_iMinNumIndices = 0;
+    m_iLODCtrlValueCount = 0;
+    
+    m_vMin.Set(0,0,0);
+    m_vMax.Set(0,0,0);
+    m_fRadius = 0.0f;
+    
+    CN3BaseFileAccess::Release();
+}
+
+bool CN3PMesh::Load(HANDLE hFile)
+{
+    CN3BaseFileAccess::Load(hFile);
+    
+    DWORD dwNum;
+    ReadFile(hFile, &m_iNumCollapses, sizeof(m_iNumCollapses), &dwNum, NULL);
+    ReadFile(hFile, &m_iTotalIndexChanges, sizeof(m_iTotalIndexChanges), &dwNum, NULL);
+    
+    ReadFile(hFile, &m_iMaxNumVertices, sizeof(int), &dwNum, NULL);
+    ReadFile(hFile, &m_iMaxNumIndices , sizeof(int), &dwNum, NULL);
+    ReadFile(hFile, &m_iMinNumVertices, sizeof(int), &dwNum, NULL);
+    ReadFile(hFile, &m_iMinNumIndices , sizeof(int), &dwNum, NULL);
+    
+    HRESULT hr = Create(m_iMaxNumVertices, m_iMaxNumIndices);
+    __ASSERT(SUCCEEDED(hr), "Failed to create progressive mesh");
+    
+    if (m_iMaxNumVertices>0)
+    {
+        ReadFile(hFile, m_pVertices, m_iMaxNumVertices*sizeof(__VertexT1), &dwNum, NULL);
+    }
+    
+    if (m_iMaxNumIndices>0)
+    {
+        ReadFile(hFile, m_pIndices, m_iMaxNumIndices*sizeof(uint16_t), &dwNum, NULL);
+    }
+    
+    if (m_iNumCollapses>0)
+    {
+        m_pCollapses = new __EdgeCollapse[m_iNumCollapses+1];
+        ReadFile(hFile, m_pCollapses, m_iNumCollapses*sizeof(__EdgeCollapse), &dwNum, NULL);
+        ZeroMemory(m_pCollapses + m_iNumCollapses, sizeof(__EdgeCollapse));
+        
+        bool bFixed = false;
+        for(int i = 0; i < m_iNumCollapses; i++)
+        {
+            if(m_pCollapses[i].iIndexChanges < 0)
+            {
+                m_pCollapses[i].iIndexChanges = 0;
+                bFixed = true;
+            }
+        }
+#ifdef _DEBUG
+        if(bFixed)
+            ::MessageBox(s_hWndBase, "Invalid Progressive Mesh fixed", m_szName.c_str(), MB_OK);
+#endif
+    }
+    if (m_iTotalIndexChanges>0)
+    {
+        m_pAllIndexChanges = new int[m_iTotalIndexChanges];
+        ReadFile(hFile, m_pAllIndexChanges, m_iTotalIndexChanges*sizeof(int), &dwNum, NULL);
+    }
+    
+    __ASSERT(m_pLODCtrlValues == NULL && m_iLODCtrlValueCount == 0, "Invalid Level of detail control value");
+    ReadFile(hFile, &m_iLODCtrlValueCount, sizeof(m_iLODCtrlValueCount), &dwNum, NULL);
+    if (m_iLODCtrlValueCount>0)
+    {
+        m_pLODCtrlValues = new __LODCtrlValue[m_iLODCtrlValueCount];
+        ReadFile(hFile, m_pLODCtrlValues, m_iLODCtrlValueCount*sizeof(__LODCtrlValue), &dwNum, NULL);
+    }
+    
+    FindMinMax();
+    
+    return true;
+}
+
+#ifdef _N3TOOL
+bool CN3PMesh::Save(HANDLE hFile)
+{
+    CN3BaseFileAccess::Save(hFile);
+    
+    DWORD dwNum;
+    WriteFile(hFile, &m_iNumCollapses, sizeof(m_iNumCollapses), &dwNum, NULL);
+    WriteFile(hFile, &m_iTotalIndexChanges, sizeof(m_iTotalIndexChanges), &dwNum, NULL);
+    
+    WriteFile(hFile, &(m_iMaxNumVertices), sizeof(int), &dwNum, NULL);
+    WriteFile(hFile, &(m_iMaxNumIndices), sizeof(int), &dwNum, NULL);
+    WriteFile(hFile, &(m_iMinNumVertices), sizeof(int), &dwNum, NULL);
+    WriteFile(hFile, &(m_iMinNumIndices), sizeof(int), &dwNum, NULL);
+    
+    if (m_iMaxNumVertices>0) WriteFile(hFile, m_pVertices, m_iMaxNumVertices*sizeof(__VertexT1), &dwNum, NULL);
+    if (m_iMaxNumIndices>0) WriteFile(hFile, m_pIndices, m_iMaxNumIndices*sizeof(uint16_t), &dwNum, NULL);
+    
+    if (m_iNumCollapses>0)
+    {
+        for(int i = 0; i < m_iNumCollapses; i++)
+            if(m_pCollapses[i].iIndexChanges < 0) m_pCollapses[i].iIndexChanges = 0;
+        WriteFile(hFile, m_pCollapses, m_iNumCollapses*sizeof(__EdgeCollapse), &dwNum, NULL);
+    }
+    if (m_iTotalIndexChanges>0) WriteFile(hFile, m_pAllIndexChanges, m_iTotalIndexChanges*sizeof(m_pAllIndexChanges[0]), &dwNum, NULL);
+    
+    WriteFile(hFile, &m_iLODCtrlValueCount, sizeof(m_iLODCtrlValueCount), &dwNum, NULL);
+    if (m_iLODCtrlValueCount>0) WriteFile(hFile, m_pLODCtrlValues, m_iLODCtrlValueCount*sizeof(__LODCtrlValue), &dwNum, NULL);
+    
+    return true;
+}
+#endif
+
+void CN3PMesh::FindMinMax()
+{
+    if(m_iMaxNumVertices <= 0)
+    {
+        m_vMin.Zero();
+        m_vMax.Zero();
+        m_fRadius = 0;
+        return;
+    }
+    
+    m_vMin.Set(FLT_MAX, FLT_MAX, FLT_MAX);
+    m_vMax.Set(-FLT_MAX, -FLT_MAX, -FLT_MAX);
+    
+    for(int i = 0; i < m_iMaxNumVertices; i++)
+    {
+        if(m_pVertices[i].x < m_vMin.x) m_vMin.x = m_pVertices[i].x;
+        if(m_pVertices[i].y < m_vMin.y) m_vMin.y = m_pVertices[i].y;
+        if(m_pVertices[i].z < m_vMin.z) m_vMin.z = m_pVertices[i].z;
+        
+        if(m_pVertices[i].x > m_vMax.x) m_vMax.x = m_pVertices[i].x;
+        if(m_pVertices[i].y > m_vMax.y) m_vMax.y = m_pVertices[i].y;
+        if(m_pVertices[i].z > m_vMax.z) m_vMax.z = m_pVertices[i].z;
+    }
+    
+    m_fRadius  = (m_vMax - m_vMin).Magnitude() * 0.5f;
+}
+
+#ifdef _N3TOOL
+void CN3PMesh::CopyMesh(CN3PMesh* pSrcPMesh)
+{
+    Release();
+    
+    HRESULT hr;
+    
+    __ASSERT(pSrcPMesh, "Source progressive mesh pointer is NULL");
+    
+    m_iNumCollapses         = pSrcPMesh->m_iNumCollapses;
+    m_iTotalIndexChanges    = pSrcPMesh->m_iTotalIndexChanges;
+    m_iMaxNumVertices       = pSrcPMesh->m_iMaxNumVertices;
+    m_iMaxNumIndices        = pSrcPMesh->m_iMaxNumIndices;
+    m_iMinNumVertices       = pSrcPMesh->m_iMinNumVertices;
+    m_iMinNumIndices        = pSrcPMesh->m_iMinNumIndices;
+    m_vMin                  = pSrcPMesh->m_vMin;
+    m_vMax                  = pSrcPMesh->m_vMax;
+    m_fRadius               = pSrcPMesh->m_fRadius;
+    m_iLODCtrlValueCount    = pSrcPMesh->m_iLODCtrlValueCount;
+    
+    if (m_iTotalIndexChanges>0)
+    {
+        m_pAllIndexChanges = new int[m_iTotalIndexChanges];
+        
+        CopyMemory(m_pAllIndexChanges, pSrcPMesh->m_pAllIndexChanges, sizeof(int)*m_iTotalIndexChanges);
+    }
+    
+    if (m_iNumCollapses>0)
+    {
+        m_pCollapses = new __EdgeCollapse[m_iNumCollapses+1];
+        CopyMemory(m_pCollapses, pSrcPMesh->m_pCollapses, sizeof(__EdgeCollapse)*m_iNumCollapses);
+        ZeroMemory(m_pCollapses + m_iNumCollapses, sizeof(__EdgeCollapse));
+    }
+    
+    hr = Create(m_iMaxNumVertices, m_iMaxNumIndices);
+    __ASSERT(SUCCEEDED(hr), "Failed to create progressive mesh");
+    
+    if (m_iMaxNumVertices>0)
+    {
+        CopyMemory(m_pVertices, pSrcPMesh->m_pVertices, sizeof(__VertexT1)*m_iMaxNumVertices);
+    }
+    
+    if (m_iMaxNumIndices>0)
+    {
+        CopyMemory(m_pIndices, pSrcPMesh->m_pIndices, sizeof(uint16_t)*m_iMaxNumIndices);
+    }
+    
+    if (m_iLODCtrlValueCount>0)
+    {
+        m_pLODCtrlValues = new __LODCtrlValue[m_iLODCtrlValueCount];
+        CopyMemory(m_pLODCtrlValues, pSrcPMesh->m_pLODCtrlValues, sizeof(__LODCtrlValue)*m_iLODCtrlValueCount);
+    }
+    
+    m_szName = pSrcPMesh->m_szName;
+}
+#endif
+
+HRESULT CN3PMesh::Create(int iNumVertices, int iNumIndices)
+{
+    m_iMaxNumVertices = iNumVertices;
+    m_iMaxNumIndices = iNumIndices;
+    
+    if (m_pVertices) {delete m_pVertices; m_pVertices = NULL;}
+    if (m_pIndices) {delete m_pIndices; m_pIndices = NULL;}
+    
+    if (m_iMaxNumVertices>0)
+    {
+        m_pVertices = new __VertexT1[m_iMaxNumVertices];
+    }
+    if (m_iMaxNumIndices>0)
+    {
+        m_pIndices = new uint16_t[m_iMaxNumIndices];
+    }
+    
+    return S_OK;
+}
+
+HRESULT CN3PMesh::GenerateSecondUV()
+{
+    if (m_pVertices2) {delete m_pVertices2; m_pVertices2 = NULL;}
+    
+    if (m_iMaxNumVertices>0)
+    {
+        m_pVertices2 = new __VertexT2[m_iMaxNumVertices];
+        
+        for(int i = 0; i < m_iMaxNumVertices; i++)
+        {
+            m_pVertices2[i].x = m_pVertices[i].x;
+            m_pVertices2[i].y = m_pVertices[i].y;
+            m_pVertices2[i].z = m_pVertices[i].z;
+            m_pVertices2[i].n = m_pVertices[i].n;
+            m_pVertices2[i].tu = m_pVertices[i].tu;
+            m_pVertices2[i].tv = m_pVertices[i].tv;
+            m_pVertices2[i].tu2 = m_pVertices[i].tu;
+            m_pVertices2[i].tv2 = m_pVertices[i].tv;
+        }
+    }
+    
+    return S_OK;
+}
+
+#ifdef _N3TOOL
+void CN3PMesh::LODCtrlSet(__LODCtrlValue *pLODCtrls, int nCount)
+{
+    m_iLODCtrlValueCount = 0;
+    delete [] m_pLODCtrlValues; m_pLODCtrlValues = NULL;
+    if(NULL == pLODCtrls || nCount <= 0) return;
+    
+    m_iLODCtrlValueCount = nCount;
+    if(nCount > 0)
+    {
+        m_pLODCtrlValues = new __LODCtrlValue[nCount];
+        memcpy(m_pLODCtrlValues, pLODCtrls, sizeof(__LODCtrlValue) * nCount);
+        
+        qsort(m_pLODCtrlValues, m_iLODCtrlValueCount, sizeof(__LODCtrlValue), SortByDistance);
+    }
+}
+#endif
+
+#ifdef _N3TOOL
+int CN3PMesh::SortByDistance(const void *pArg1, const void *pArg2)
+{
+    __LODCtrlValue *pObj1 = (__LODCtrlValue*)pArg1;
+    __LODCtrlValue *pObj2 = (__LODCtrlValue*)pArg2;
+    
+    if(pObj1->fDist < pObj2->fDist) return -1;
+    else if(pObj1->fDist > pObj2->fDist) return 1;
+    else return 0;
+}
+#endif
+
+#ifdef _N3TOOL
+void CN3PMesh::ReGenerateSmoothNormal()
+{
+    if(m_iMaxNumVertices <= 0) return;
+    
+    CN3PMeshInstance PMI(this);
+    PMI.SetLODByNumVertices(m_iMaxNumVertices);
+    int nIC = PMI.GetNumIndices();
+    uint16_t* pwIndices = PMI.GetIndices();
+    
+    int* pnNs = new int[m_iMaxNumVertices];
+    memset(pnNs, 0, 4 * m_iMaxNumVertices);
+    __Vector3* pvNs = new __Vector3[m_iMaxNumVertices];
+    memset(pvNs, 0, sizeof(__Vector3)*m_iMaxNumVertices);
+    
+    int nFC = nIC / 3;
+    
+    __Vector3 v0, v1, v2, vN(0,0,0);
+    for(int i = 0; i < m_iMaxNumVertices; i++)
+    {
+        for(int j = 0; j < nFC; j++)
+        {
+            v0 = m_pVertices[pwIndices[j*3+0]];
+            v1 = m_pVertices[pwIndices[j*3+1]];
+            v2 = m_pVertices[pwIndices[j*3+2]];
+            
+            if( m_pVertices[i] == v0 ||
+                m_pVertices[i] == v1 ||
+                m_pVertices[i] == v2 )
+            {
+                vN.Cross(v1 - v0, v2 - v1);
+                vN.Normalize();
+                
+                pnNs[i]++;
+                pvNs[i] += vN;
+            }
+        }
+        
+        if(pnNs[i] > 0) m_pVertices[i].n = pvNs[i] / (float)pnNs[i];
+    }
+    
+    delete [] pnNs;
+    delete [] pvNs;
+}
+#endif
+
+#ifdef _N3TOOL
+void CN3PMesh::ReGenerateSharpNormal()
+{
+    if(m_iMaxNumVertices <= 0) return;
+    
+    CN3PMeshInstance PMI(this);
+    PMI.SetLODByNumVertices(m_iMaxNumVertices);
+    int nIC = PMI.GetNumIndices();
+    uint16_t* pwIndices = PMI.GetIndices();
+    
+    int nFC = nIC / 3;
+    __Vector3 v0, v1, v2, vN(0,0,0);
+    for(int j = 0; j < nFC; j++)
+    {
+        v0 = m_pVertices[pwIndices[j*3+0]];
+        v1 = m_pVertices[pwIndices[j*3+1]];
+        v2 = m_pVertices[pwIndices[j*3+2]];
+        
+        vN.Cross(v1 - v0, v2 - v1);
+        vN.Normalize();
+        
+        m_pVertices[pwIndices[j*3+0]].n = vN;
+        m_pVertices[pwIndices[j*3+1]].n = vN;
+        m_pVertices[pwIndices[j*3+2]].n = vN;
+    }
+}
+#endif

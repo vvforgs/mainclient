@@ -1,0 +1,4 @@
+#pragma once
+
+#define CURRENT_VERSION 1298
+#define CURRENT_VERSION_STRING "1.298"

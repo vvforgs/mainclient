@@ -1,0 +1,57 @@
+﻿  StdAfxBase.cpp
+C:\Users\Administrator\Desktop\Dxd11 Knight Online Client Source\Client\N3Base\StdAfxBase.h(3,9): warning C4005: 'WIN32_LEAN_AND_MEAN': makro yeniden tanımlama
+  ('StdAfxBase.cpp' kaynak dosyası derleniyor)
+      C:\Users\Administrator\Desktop\Dxd11 Knight Online Client Source\Client\N3Base\StdAfxBase.h(3,9):
+      'WIN32_LEAN_AND_MEAN' önceden komut satırında bildirildi
+  
+C:\Users\Administrator\Desktop\Dxd11 Knight Online Client Source\Client\N3Base\N3ShaderMgr.h(8,29): error C2504: 'CN3Base': taban sınıf tanımsız
+  ('StdAfxBase.cpp' kaynak dosyası derleniyor)
+  
+C:\Users\Administrator\Desktop\Dxd11 Knight Online Client Source\Client\N3Base\N3ShaderMgr.h(15,10): error C3668: 'CN3ShaderMgr::Release': 'override' geçersiz kılma belirticisi olan yöntem hiçbir taban sınıf yöntemini geçersiz kılmadı
+  ('StdAfxBase.cpp' kaynak dosyası derleniyor)
+  
+C:\Users\Administrator\Desktop\Dxd11 Knight Online Client Source\Client\N3Base\N3VertexBufferMgr.h(8,35): error C2504: 'CN3Base': taban sınıf tanımsız
+  ('StdAfxBase.cpp' kaynak dosyası derleniyor)
+  
+C:\Users\Administrator\Desktop\Dxd11 Knight Online Client Source\Client\N3Base\N3VertexBufferMgr.h(15,10): error C3668: 'CN3VertexBufferMgr::Release': 'override' geçersiz kılma belirticisi olan yöntem hiçbir taban sınıf yöntemini geçersiz kılmadı
+  ('StdAfxBase.cpp' kaynak dosyası derleniyor)
+  
+C:\Users\Administrator\Desktop\Dxd11 Knight Online Client Source\Client\N3Base\N3TextureMgr.h(8,30): error C2504: 'CN3Base': taban sınıf tanımsız
+  ('StdAfxBase.cpp' kaynak dosyası derleniyor)
+  
+C:\Users\Administrator\Desktop\Dxd11 Knight Online Client Source\Client\N3Base\N3TextureMgr.h(14,10): error C3668: 'CN3TextureMgr::Release': 'override' geçersiz kılma belirticisi olan yöntem hiçbir taban sınıf yöntemini geçersiz kılmadı
+  ('StdAfxBase.cpp' kaynak dosyası derleniyor)
+  
+C:\Users\Administrator\Desktop\Dxd11 Knight Online Client Source\Client\N3Base\N3RenderStateMgr.h(8,34): error C2504: 'CN3Base': taban sınıf tanımsız
+  ('StdAfxBase.cpp' kaynak dosyası derleniyor)
+  
+C:\Users\Administrator\Desktop\Dxd11 Knight Online Client Source\Client\N3Base\N3RenderStateMgr.h(16,10): error C3668: 'CN3RenderStateMgr::Release': 'override' geçersiz kılma belirticisi olan yöntem hiçbir taban sınıf yöntemini geçersiz kılmadı
+  ('StdAfxBase.cpp' kaynak dosyası derleniyor)
+  
+C:\Users\Administrator\Desktop\Dxd11 Knight Online Client Source\Client\N3Base\N3TableBase.h(400,29): warning C4566: '\uC774' evrensel karakter adı ile temsil edilen karakter şu anki kod sayfasında (1254) temsil gösterilemiyor
+  ('StdAfxBase.cpp' kaynak dosyası derleniyor)
+  
+C:\Users\Administrator\Desktop\Dxd11 Knight Online Client Source\Client\N3Base\N3TableBase.h(400,29): warning C4566: '\uD558' evrensel karakter adı ile temsil edilen karakter şu anki kod sayfasında (1254) temsil gösterilemiyor
+  ('StdAfxBase.cpp' kaynak dosyası derleniyor)
+  
+C:\Users\Administrator\Desktop\Dxd11 Knight Online Client Source\Client\N3Base\N3TableBase.h(400,29): warning C4566: '\uC785' evrensel karakter adı ile temsil edilen karakter şu anki kod sayfasında (1254) temsil gösterilemiyor
+  ('StdAfxBase.cpp' kaynak dosyası derleniyor)
+  
+C:\Users\Administrator\Desktop\Dxd11 Knight Online Client Source\Client\N3Base\N3TableBase.h(400,29): warning C4566: '\uB2C8' evrensel karakter adı ile temsil edilen karakter şu anki kod sayfasında (1254) temsil gösterilemiyor
+  ('StdAfxBase.cpp' kaynak dosyası derleniyor)
+  
+C:\Users\Administrator\Desktop\Dxd11 Knight Online Client Source\Client\N3Base\N3TableBase.h(400,29): warning C4566: '\uB2E4' evrensel karakter adı ile temsil edilen karakter şu anki kod sayfasında (1254) temsil gösterilemiyor
+  ('StdAfxBase.cpp' kaynak dosyası derleniyor)
+  
+C:\Users\Administrator\Desktop\Dxd11 Knight Online Client Source\Client\N3Base\N3TableBase.h(436,23): warning C4566: '\uC911' evrensel karakter adı ile temsil edilen karakter şu anki kod sayfasında (1254) temsil gösterilemiyor
+  ('StdAfxBase.cpp' kaynak dosyası derleniyor)
+  
+C:\Users\Administrator\Desktop\Dxd11 Knight Online Client Source\Client\N3Base\N3TableBase.h(436,23): warning C4566: '\uBCF5' evrensel karakter adı ile temsil edilen karakter şu anki kod sayfasında (1254) temsil gösterilemiyor
+  ('StdAfxBase.cpp' kaynak dosyası derleniyor)
+  
+C:\Users\Administrator\Desktop\Dxd11 Knight Online Client Source\Client\N3Base\N3TableBase.h(436,23): warning C4566: '\uACBD' evrensel karakter adı ile temsil edilen karakter şu anki kod sayfasında (1254) temsil gösterilemiyor
+  ('StdAfxBase.cpp' kaynak dosyası derleniyor)
+  
+C:\Users\Administrator\Desktop\Dxd11 Knight Online Client Source\Client\N3Base\N3TableBase.h(436,23): warning C4566: '\uACE0' evrensel karakter adı ile temsil edilen karakter şu anki kod sayfasında (1254) temsil gösterilemiyor
+  ('StdAfxBase.cpp' kaynak dosyası derleniyor)
+  

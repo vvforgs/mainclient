@@ -1,0 +1,511 @@
+#include "StdAfxBase.h"
+#include "N3SndObj.h"
+#include "N3Base.h"
+#include <cmath>
+
+#ifdef _DEBUG
+#undef THIS_FILE
+static char THIS_FILE[]=__FILE__;
+#endif
+
+LPDIRECTSOUND				CN3SndObj::s_lpDS = NULL;
+LPDIRECTSOUND3DLISTENER		CN3SndObj::s_lpDSListener = NULL;
+DS3DLISTENER				CN3SndObj::s_dsListenerParams;
+bool						CN3SndObj::s_bNeedDeferredTick = false;
+
+CN3SndObj::CN3SndObj()
+{
+	m_lpDSBuff = NULL;
+	m_lpDS3DBuff = NULL;
+	m_bIsLoop = false;
+	m_iVol = -1;
+	m_szFileName = "";
+
+	m_fFadeInTime = 0;
+	m_fFadeOutTime = 0;
+	m_fStartDelayTime = 0;
+	m_fTmpSecPerFrm = 0;
+	m_ePlayState = SNDSTATE_STOP;
+
+	m_iMaxVolume = 100;
+}
+
+CN3SndObj::~CN3SndObj()
+{
+	Release();
+}
+
+void CN3SndObj::Init()
+{
+	Release();
+
+	m_bIsLoop = false;
+	m_iVol = -1;
+	m_szFileName = "";
+
+	m_fStartDelayTime = 0;
+	m_fTmpSecPerFrm = 0;
+	m_ePlayState = SNDSTATE_STOP;
+	m_fFadeInTime = 0;
+	m_fFadeOutTime = 0;
+
+	m_iMaxVolume = 100;
+}
+
+void CN3SndObj::Release()
+{
+	if(m_lpDS3DBuff)
+	{
+		m_lpDS3DBuff->Release();
+		m_lpDS3DBuff = NULL;
+	}
+
+	if(m_lpDSBuff)
+	{
+		m_lpDSBuff->Stop();
+		m_lpDSBuff->Release();
+		m_lpDSBuff = NULL;
+	}
+}
+
+bool CN3SndObj::StaticInit( HWND  hWnd, DWORD dwCoopLevel, DWORD dwPrimaryChannels, DWORD dwPrimaryFreq, DWORD dwPrimaryBitRate )
+{
+	HRESULT hr;
+	LPDIRECTSOUNDBUFFER lpDSBPrimary = NULL;
+
+	if(s_lpDS)
+	{
+		s_lpDS->Release();
+		s_lpDS = NULL;
+	}
+
+	if( FAILED( hr = DirectSoundCreate( NULL, &s_lpDS, NULL ) ) )
+		return false;
+
+	if( FAILED( hr = s_lpDS->SetCooperativeLevel( hWnd, dwCoopLevel ) ) )
+		return false;
+
+	DSBUFFERDESC dsbd;
+	ZeroMemory( &dsbd, sizeof(DSBUFFERDESC) );
+	dsbd.dwSize        = sizeof(DSBUFFERDESC);
+	dsbd.dwFlags       = DSBCAPS_PRIMARYBUFFER | DSBCAPS_CTRL3D | DSBCAPS_MUTE3DATMAXDISTANCE;
+	dsbd.dwBufferBytes = 0;
+	dsbd.lpwfxFormat   = NULL;
+	if( FAILED( hr = s_lpDS->CreateSoundBuffer( &dsbd, &lpDSBPrimary, NULL ) ) ) return false;
+
+	WAVEFORMATEX wfx;
+	ZeroMemory( &wfx, sizeof(WAVEFORMATEX) );
+	wfx.wFormatTag      = WAVE_FORMAT_PCM;
+	wfx.nChannels       = (uint16_t) dwPrimaryChannels;
+	wfx.nSamplesPerSec  = dwPrimaryFreq;
+	wfx.wBitsPerSample  = (uint16_t) dwPrimaryBitRate;
+	wfx.nBlockAlign     = wfx.wBitsPerSample / 8 * wfx.nChannels;
+	wfx.nAvgBytesPerSec = wfx.nSamplesPerSec * wfx.nBlockAlign;
+	if( FAILED( hr = lpDSBPrimary->SetFormat(&wfx) ) ) return false;
+
+	if(lpDSBPrimary)
+	{
+		lpDSBPrimary->Release();
+		lpDSBPrimary = NULL;
+	}
+
+	ZeroMemory( &dsbd, sizeof(dsbd) );
+	dsbd.dwSize = sizeof(DSBUFFERDESC);
+	dsbd.dwFlags = DSBCAPS_PRIMARYBUFFER | DSBCAPS_MUTE3DATMAXDISTANCE | DSBCAPS_CTRL3D;
+	if( FAILED( hr = s_lpDS->CreateSoundBuffer( &dsbd, &lpDSBPrimary, NULL ) ) )
+		return false;
+
+	if( FAILED( hr = lpDSBPrimary->QueryInterface( IID_IDirectSound3DListener, (VOID**)(&s_lpDSListener) ) ) )
+	{
+		if(lpDSBPrimary)
+		{
+			lpDSBPrimary->Release();
+			lpDSBPrimary = NULL;
+		}
+		return false;
+	}
+
+	if(lpDSBPrimary)
+	{
+		lpDSBPrimary->Release();
+		lpDSBPrimary = NULL;
+	}
+
+	s_dsListenerParams.dwSize = sizeof(DS3DLISTENER);
+	s_lpDSListener->GetAllParameters( &s_dsListenerParams );
+	s_lpDSListener->SetRolloffFactor( DS3D_DEFAULTROLLOFFFACTOR/2, DS3D_IMMEDIATE);
+	s_lpDSListener->SetDopplerFactor(0, DS3D_DEFERRED);
+
+	s_bNeedDeferredTick = true;
+	return true;
+}
+
+void CN3SndObj::StaticRelease()
+{
+	if(s_lpDSListener)
+	{
+		s_lpDSListener->Release();
+		s_lpDSListener = NULL;
+	}
+	if(s_lpDS)
+	{
+		s_lpDS->Release();
+		s_lpDS = NULL;
+	}
+
+	s_bNeedDeferredTick = false;
+}
+
+void CN3SndObj::StaticTick()
+{
+	if(false == s_bNeedDeferredTick) return;
+
+	s_lpDSListener->CommitDeferredSettings();
+	s_bNeedDeferredTick = false;
+}
+
+bool CN3SndObj::Create(const std::string& szFN, e_SndType eType)
+{
+	if(NULL == s_lpDS) return false;
+	if(SNDTYPE_2D != eType && SNDTYPE_3D != eType) return false;
+	if(m_lpDSBuff) this->Init();
+
+	CWaveFile	WaveFile;
+	HRESULT hr = WaveFile.Open(szFN.c_str(), NULL, 1);
+	if(FAILED(hr))
+	{
+#ifdef _N3GAME
+		if(!szFN.empty()) CLogWriter::Write("CN3SndEng::LoadSource - WaveFile Open Failed.. (%s)", szFN.c_str());
+#endif
+		return false;
+	}
+
+	DSBUFFERDESC dsbd;
+	ZeroMemory( &dsbd, sizeof(DSBUFFERDESC) );
+	dsbd.dwSize          = sizeof(DSBUFFERDESC);
+	dsbd.dwBufferBytes   = WaveFile.GetSize();
+	dsbd.lpwfxFormat     = WaveFile.m_pwfx;
+
+	if(SNDTYPE_2D == eType)
+	{
+		dsbd.dwFlags		 = DSBCAPS_CTRLVOLUME;
+	}
+	else if(SNDTYPE_3D == eType)
+	{
+		dsbd.dwFlags         = DSBCAPS_CTRL3D | DSBCAPS_MUTE3DATMAXDISTANCE;
+		dsbd.guid3DAlgorithm = DS3DALG_HRTF_LIGHT;
+	}
+
+	hr = s_lpDS->CreateSoundBuffer( &dsbd, &m_lpDSBuff, NULL );
+	if(FAILED(hr))
+	{
+#ifdef _N3GAME
+		CLogWriter::Write("CN3SndObj::Create - CreateSoundBuffer Failed.. (%)", szFN.c_str());
+#endif
+		return false;
+	}
+
+	if(!FillBufferWithSound(&WaveFile))
+	{
+#ifdef _N3GAME
+		CLogWriter::Write("CN3SndObj::Create - FillBufferWithSound Failed.. (%)", szFN.c_str());
+#endif
+		return false;
+	}
+
+	m_lpDSBuff->SetCurrentPosition(0);
+	if(SNDTYPE_3D == eType)
+		if(S_OK != m_lpDSBuff->QueryInterface(IID_IDirectSound3DBuffer, (VOID**)(&m_lpDS3DBuff)))
+			return false;
+
+	m_szFileName = szFN;
+
+	s_bNeedDeferredTick = true;
+	return true;
+}
+
+bool CN3SndObj::Duplicate(CN3SndObj* pSrc, e_SndType eType, D3DVECTOR* pPos)
+{
+	if(NULL == s_lpDS || NULL == pSrc || NULL == pSrc->m_lpDSBuff)
+		return false;
+	if(m_lpDSBuff) this->Init();
+
+	HRESULT hr = 0;
+	if(DS_OK != s_lpDS->DuplicateSoundBuffer(pSrc->m_lpDSBuff, &(m_lpDSBuff)))
+		return false;
+
+	m_lpDSBuff->SetCurrentPosition(0);
+	if(SNDTYPE_3D == eType)
+	{
+		if(S_OK != m_lpDSBuff->QueryInterface( IID_IDirectSound3DBuffer, (VOID**)(&m_lpDS3DBuff)))
+			return false;
+
+		if(pPos) this->SetPos(pPos);
+		this->SetMaxDistance(100);
+
+		D3DVECTOR vDir;
+		vDir.x = 0.0f;	vDir.z = 0.0f;	vDir.y = 1.0f;
+		this->SetConeOrientation(&vDir);
+	}
+
+	s_bNeedDeferredTick = true;
+	m_szFileName = pSrc->m_szFileName;
+	return true;
+}
+
+bool CN3SndObj::FillBufferWithSound(CWaveFile* pWaveFile)
+{
+	if( NULL == m_lpDSBuff || NULL == pWaveFile )
+		return false;
+
+	HRESULT hr;
+	VOID*   pDSLockedBuffer      = NULL;
+	DWORD   dwDSLockedBufferSize = 0;
+	DWORD   dwWavDataRead        = 0;
+
+	DSBCAPS dsbc; dsbc.dwSize = sizeof(dsbc);
+	m_lpDSBuff->GetCaps(&dsbc);
+	if(dsbc.dwBufferBytes != pWaveFile->GetSize())
+		return false;
+
+	if( FAILED( hr = RestoreBuffer() ) )
+		return false;
+
+	if( FAILED( hr = m_lpDSBuff->Lock( 0, dsbc.dwBufferBytes, &pDSLockedBuffer, &dwDSLockedBufferSize, NULL, NULL, 0L ) ) )
+		return false;
+
+	pWaveFile->ResetFile();
+
+	if( FAILED( hr = pWaveFile->Read( (uint8_t*) pDSLockedBuffer, dwDSLockedBufferSize, &dwWavDataRead ) ) )
+		return false;
+
+	if( dwWavDataRead == 0 )
+	{
+		FillMemory( (uint8_t*) pDSLockedBuffer, dwDSLockedBufferSize, (uint8_t)(pWaveFile->m_pwfx->wBitsPerSample == 8 ? 128 : 0 ) );
+	}
+	else if( dwWavDataRead < dwDSLockedBufferSize )
+	{
+		FillMemory( (uint8_t*) pDSLockedBuffer + dwWavDataRead,
+					dwDSLockedBufferSize - dwWavDataRead,
+					(uint8_t)(pWaveFile->m_pwfx->wBitsPerSample == 8 ? 128 : 0 ) );
+	}
+
+	m_lpDSBuff->Unlock( pDSLockedBuffer, dwDSLockedBufferSize, NULL, 0 );
+
+	return true;
+}
+
+bool CN3SndObj::RestoreBuffer()
+{
+	if( NULL == m_lpDSBuff ) return false;
+
+	HRESULT hr;
+	DWORD dwStatus;
+	if( FAILED( hr = m_lpDSBuff->GetStatus( &dwStatus ) ) )
+		return false;
+
+	if( dwStatus & DSBSTATUS_BUFFERLOST )
+	{
+		do
+		{
+			hr = m_lpDSBuff->Restore();
+			if( hr == DSERR_BUFFERLOST )
+				Sleep( 10 );
+		}
+		while( hr = m_lpDSBuff->Restore() );
+
+		return true;
+	}
+	else
+	{
+		return true;
+	}
+}
+
+void CN3SndObj::SetVolume(int Vol)
+{
+	if(NULL == m_lpDSBuff) return;
+	if(m_lpDS3DBuff) return;
+
+	m_iVol = Vol;
+	if(Vol==0)
+	{
+		m_lpDSBuff->SetVolume(-10000);
+		return;
+	}
+
+	float fVol = (float)(Vol) / 100.0f;
+	long dwVol = (long)(log10(fVol) * 3000);
+	m_lpDSBuff->SetVolume(dwVol);
+}
+
+bool CN3SndObj::IsPlaying()
+{
+	if(NULL == m_lpDSBuff) return false;
+
+	DWORD dwStatus = 0;
+	m_lpDSBuff->GetStatus( &dwStatus );
+	if(dwStatus & DSBSTATUS_PLAYING) return true;
+
+	if(m_ePlayState != SNDSTATE_STOP) return true;
+	return false;
+}
+
+void CN3SndObj::Tick()
+{
+	if(NULL == m_lpDSBuff || m_ePlayState == SNDSTATE_STOP) return;
+
+	m_fTmpSecPerFrm += CN3Base::s_fSecPerFrm;
+
+	if(m_ePlayState==SNDSTATE_DELAY && m_fTmpSecPerFrm >= m_fStartDelayTime)
+	{
+		m_fTmpSecPerFrm = 0;
+		m_ePlayState = SNDSTATE_FADEIN;
+		RealPlay();
+	}
+
+	if(m_ePlayState==SNDSTATE_FADEIN)
+	{
+		if(m_fTmpSecPerFrm >= m_fFadeInTime)
+		{
+			m_fTmpSecPerFrm = 0;
+			m_ePlayState = SNDSTATE_PLAY;
+			this->SetVolume(m_iMaxVolume);
+		}
+		else
+		{
+			int vol = 0;
+			if(m_fFadeInTime>0.0f) vol = (int)((m_fTmpSecPerFrm/m_fFadeInTime)*(float)m_iMaxVolume);
+			SetVolume(vol);
+		}
+	}
+
+	if(m_ePlayState==SNDSTATE_PLAY)
+	{
+		if(!m_bIsLoop) m_ePlayState = SNDSTATE_STOP;
+	}
+	if(m_ePlayState==SNDSTATE_FADEOUT)
+	{
+		if(m_fTmpSecPerFrm >= m_fFadeOutTime)
+		{
+			m_fTmpSecPerFrm = 0;
+			m_ePlayState = SNDSTATE_STOP;
+			this->SetVolume(0);
+			HRESULT hr = m_lpDSBuff->Stop();
+		}
+		else
+		{
+			int vol = 0;
+			if(m_fFadeOutTime>0.0f)  vol = (int)(((m_fFadeOutTime - m_fTmpSecPerFrm)/m_fFadeOutTime)*(float)m_iMaxVolume);
+			SetVolume(vol);
+		}
+	}
+}
+
+void CN3SndObj::Play(const D3DVECTOR* pvPos, float delay, float fFadeInTime, bool bImmediately)
+{
+	this->SetPos(pvPos);
+	if(bImmediately) this->Stop();
+
+	m_fFadeInTime = fFadeInTime;
+	m_fFadeOutTime = 0;
+	m_fStartDelayTime = delay;
+	m_fTmpSecPerFrm = 0;
+	m_ePlayState = SNDSTATE_DELAY;
+
+	if(m_lpDS3DBuff)
+	{
+		m_ePlayState = SNDSTATE_PLAY;
+		if(m_lpDSBuff)
+		{
+			if(m_bIsLoop) m_lpDSBuff->Play(0,0,DSBPLAY_LOOPING);
+			else m_lpDSBuff->Play( 0, 0, 0 );
+		}
+	}
+}
+
+void CN3SndObj::RealPlay()
+{
+	if(NULL == m_lpDSBuff) return;
+
+	DWORD dwStatus = 0;
+	m_lpDSBuff->GetStatus( &dwStatus );
+	if((dwStatus & DSBSTATUS_PLAYING)==DSBSTATUS_PLAYING) return;
+
+	HRESULT hr;
+	hr = m_lpDSBuff->SetCurrentPosition(0);
+
+	if(m_bIsLoop) m_lpDSBuff->Play(0,0,DSBPLAY_LOOPING);
+	else hr |= m_lpDSBuff->Play( 0, 0, 0 );
+
+	return;
+}
+
+void CN3SndObj::Stop(float fFadeOutTime)
+{
+	if( NULL == m_lpDSBuff ) return;
+	if( m_ePlayState == SNDSTATE_FADEOUT || m_ePlayState == SNDSTATE_STOP) return;
+
+	if(fFadeOutTime==0.0f)
+	{
+		m_fTmpSecPerFrm = 0;
+		m_fFadeOutTime = fFadeOutTime;
+		m_ePlayState = SNDSTATE_STOP;
+		HRESULT hr = m_lpDSBuff->Stop();
+		return;
+	}
+
+	m_fTmpSecPerFrm = 0;
+	m_fFadeOutTime = fFadeOutTime;
+	m_ePlayState = SNDSTATE_FADEOUT;
+	return;
+}
+
+void CN3SndObj::SetPos(const D3DVECTOR* pvPos)
+{
+	if( m_lpDS3DBuff && pvPos )
+		HRESULT hr = m_lpDS3DBuff->SetPosition(pvPos->x, pvPos->y, pvPos->z, DS3D_IMMEDIATE );
+}
+
+void CN3SndObj::SetMaxDistance(D3DVALUE max)
+{
+	if( m_lpDS3DBuff )	m_lpDS3DBuff->SetMaxDistance(max, DS3D_IMMEDIATE);
+}
+
+void CN3SndObj::SetMinDistance(D3DVALUE min)
+{
+	if( m_lpDS3DBuff )	m_lpDS3DBuff->SetMinDistance(min, DS3D_IMMEDIATE);
+}
+
+void CN3SndObj::SetConeOutSizeVolume(int32_t vol)
+{
+	if( m_lpDS3DBuff )	m_lpDS3DBuff->SetConeOutsideVolume(vol, DS3D_IMMEDIATE);
+}
+
+void CN3SndObj::SetConeOrientation(D3DVECTOR* pDir)
+{
+	if( m_lpDS3DBuff )	m_lpDS3DBuff->SetConeOrientation(pDir->x, pDir->y, pDir->z, DS3D_IMMEDIATE);
+}
+
+void CN3SndObj::SetDopplerFactor(D3DVALUE factor)
+{
+	if(NULL == s_lpDSListener) return;
+	s_lpDSListener->SetDopplerFactor(factor, DS3D_DEFERRED);
+	s_bNeedDeferredTick = true;
+}
+
+void CN3SndObj::SetListenerPos(const D3DVECTOR* pVPos, bool IsDeferred)
+{
+	if(NULL == s_lpDSListener || NULL == pVPos) return;
+	DWORD dwParam = (IsDeferred) ? DS3D_DEFERRED : DS3D_IMMEDIATE;
+	s_lpDSListener->SetPosition(pVPos->x, pVPos->y, pVPos->z, dwParam);
+	s_bNeedDeferredTick = true;
+}
+
+void CN3SndObj::SetListenerOrientation(const D3DVECTOR* pVAt, const D3DVECTOR* pVUp, bool IsDeferred)
+{
+	if(NULL == s_lpDSListener || NULL == pVAt || NULL == pVUp) return;
+	DWORD dwParam = (IsDeferred) ? DS3D_DEFERRED : DS3D_IMMEDIATE;
+	s_lpDSListener->SetOrientation(pVAt->x, pVAt->y, pVAt->z, pVUp->x, pVUp->y, pVUp->z, dwParam);
+	s_bNeedDeferredTick = true;
+}

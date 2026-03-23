@@ -1,0 +1,34 @@
+#pragma once
+
+#include "N3Base.h"
+
+class CEventCell
+{
+public:
+    int16_t m_sEventType;
+    RECT m_Rect;
+
+    void Load(HANDLE hFile);
+    CEventCell();
+    virtual ~CEventCell();
+};
+
+typedef std::list<CEventCell*> EventList;
+typedef EventList::iterator EventItor;
+
+class CEventManager
+{
+private:
+    EventList m_lstEvents;
+    int16_t m_sEventType;
+    RECT m_rcEvent;
+
+public:
+    void Behavior(int16_t sEventType, int16_t sPreEventType);
+    bool PtInRect(int x, int z, RECT rc);
+    int16_t SetPos(float fX, float fZ);
+    void Release();
+    bool LoadFromFile(const char* szFileName);
+    CEventManager();
+    virtual ~CEventManager();
+};
